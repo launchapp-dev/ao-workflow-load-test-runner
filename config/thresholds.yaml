@@ -1,0 +1,36 @@
+# Regression detection thresholds — applied when comparing current run against baseline
+regression_thresholds:
+  latency:
+    p95:
+      warning: 20       # % increase from baseline triggers warning
+      critical: 50      # % increase from baseline triggers critical
+    p99:
+      warning: 30
+      critical: 75
+    p50:
+      warning: 30
+      critical: 60
+  error_rate:
+    warning: 2          # Absolute percentage point increase (e.g., 1% → 3% = +2pp)
+    critical: 5
+  throughput:
+    warning: 15         # % decrease in requests/sec triggers warning
+    critical: 30
+
+# k6 built-in thresholds — enforced at test execution time (hard pass/fail)
+# These are embedded into generated k6 scripts
+k6_thresholds:
+  http_req_duration:
+    - "p(95)<500"       # 95th percentile must be under 500ms
+    - "p(99)<1500"      # 99th percentile must be under 1500ms
+  http_req_failed:
+    - "rate<0.05"       # Less than 5% failure rate
+  http_reqs:
+    - "rate>10"         # Minimum 10 requests per second throughput
+
+# Smoke test thresholds (stricter — quick sanity check)
+smoke_thresholds:
+  http_req_duration:
+    - "p(95)<300"
+  http_req_failed:
+    - "rate<0.01"       # Less than 1% failure rate for smoke

@@ -1,0 +1,242 @@
+phases:
+  # ─── Load Test Workflow Phases ───────────────────────────────────────────────
+
+  parse-spec:
+    mode: agent
+    agent: scenario-generator
+    directive: |
+      Generate k6 test scripts from the API specification.
+
+      1. Read config/api-spec.yaml — the OpenAPI 3.x specification of the target API
+      2. Read config/test-profiles.yaml — load profiles (smoke, load, stress, spike)
+      3. Read config/targets.yaml — target environments with base URLs and auth config
+      4. Read config/thresholds.yaml — k6 threshold definitions to embed in scripts
+
+      Group API endpoints into logical scenario scripts:
+      - auth-endpoints.js — authentication and token refresh flows
+      - crud-endpoints.js — create, read, update, delete operations
+      - search-endpoints.js — search and filter operations
+      - health-endpoints.js — health check and status endpoints
+
+      For each script:
+      - Apply the "load" profile stages (default) unless override in dispatch_input
+      - Inject thresholds from config/thresholds.yaml into the k6 options block
+      - Use realistic payloads — generate sample data that passes API validation
+      - Include sleep(1) think time between requests to simulate human behavior
+      - Handle bearer auth by reading __ENV.API_TOKEN
+      - Add response checks: status code, response time, body assertions
+
+      Write all scripts to scripts/generated/{name}.js
+      Write data/test-plan.json with:
+      {
+        "run_id": "<timestamp>",
+        "profile": "<profile-name>",
+        "environment": "<env-name>",
+        "scenarios": [
+          {"name": "auth-endpoints", "script": "scripts/generated/auth-endpoints.js", "estimated_duration_secs": 300},
+          ...
+        ],
+        "generated_at": "<iso-timestamp>"
+      }
+    capabilities:
+      writes_files: true
+
+  run-load-test:
+    mode: command
+    command:
+      program: bash
+      args: ["-c", "bash scripts/run-k6.sh"]
+      cwd_mode: project_root
+      timeout_secs: 600
+
+  analyze-results:
+    mode: agent
+    agent: analyzer
+    directive: |
+      Analyze all k6 test results and detect performance regressions.
+
+      1. Read data/results/run-metadata.json for run context
+      2. Read all JSON files in data/results/summary/ — one per scenario
+      3. Check if data/baselines/latest.json exists:
+         - If yes: compare current results against baseline
+         - If no: this is the first run — skip regression comparison, all verdicts are "pass"
+
+      For each scenario, extract from k6 summary JSON:
+      - http_req_duration: values.p(50), values.p(95), values.p(99), values.max
+      - http_reqs: rate (requests per second)
+      - http_req_failed: rate (0.0 to 1.0, multiply by 100 for %)
+      - data_received: count and rate
+      - data_sent: count and rate
+
+      Regression detection (apply thresholds from config/thresholds.yaml):
+      - p95 latency delta > 20%: warn, > 50%: critical
+      - p99 latency delta > 30%: warn, > 75%: critical
+      - Error rate absolute delta > 2%: warn, > 5%: critical
+      - Throughput (RPS) decrease > 15%: warn, > 30%: critical
+
+      Write data/analysis/results.json:
+      {
+        "run_id": "<id>",
+        "analyzed_at": "<iso>",
+        "scenarios": [
+          {
+            "name": "auth-endpoints",
+            "metrics": {"p50": 45, "p95": 120, "p99": 280, "rps": 85.2, "error_rate": 0.001},
+            "baseline": {"p50": 42, "p95": 115, "p99": 265, "rps": 87.0, "error_rate": 0.001},
+            "deltas": {"p95_pct": 4.3, "rps_pct": -2.1, "error_rate_abs": 0.0},
+            "verdict": "pass",
+            "regressions": []
+          }
+        ],
+        "overall_verdict": "pass"
+      }
+
+      Write data/analysis/regression-details.json for any detected regressions.
+    capabilities:
+      writes_files: true
+
+  triage-decision:
+    mode: agent
+    agent: triage-agent
+    directive: |
+      Read data/analysis/results.json and make a deployment triage decision.
+
+      Apply decision rules:
+      - PASS: overall_verdict is "pass", all scenarios within thresholds
+      - INVESTIGATE: any scenario has verdict "warning", no "critical"
+      - BLOCK-DEPLOY: any scenario has verdict "critical", or overall_verdict is "critical"
+
+      Return a decision contract with:
+      - verdict: "pass" | "investigate" | "block-deploy"
+      - reasoning: specific metrics that drove the decision (reference scenario names and values)
+      - regressions: array of [{scenario, metric, baseline, current, delta_pct, severity}]
+      - action: what happens next ("deploy proceeds", "human review required", "deploy blocked — page oncall")
+    decision_contract:
+      required_fields: [verdict, reasoning, regressions, action]
+
+  generate-report:
+    mode: agent
+    agent: reporter
+    directive: |
+      Generate the load test report and update the trend dashboard.
+
+      Read inputs:
+      - data/analysis/results.json — per-scenario metrics and verdicts
+      - data/analysis/regression-details.json — detailed regression info (if present)
+      - data/results/run-metadata.json — run context
+      - data/baselines/latest.json — baseline for comparison (if present)
+
+      Generate output/reports/{date}-load-test.md:
+
+      ```
+      # Load Test Report — {date}
+
+      **Verdict: {PASS|INVESTIGATE|BLOCK}** | Environment: {env} | Duration: {dur} | k6 {version}
+
+      ## Summary
+      | Scenario | p50 | p95 | p99 | RPS | Errors | Status |
+      ...
+
+      ## Baseline Comparison
+      | Scenario | Metric | Baseline | Current | Delta | Status |
+      ...
+
+      ## Regressions (if any)
+      ...
+
+      ## Recommendations
+      ...
+      ```
+
+      Update output/dashboard.md with:
+      - Latest run summary card at the top
+      - Rolling last-10-runs trend using ASCII sparklines
+      - Worst-performing endpoints table
+
+      Use git MCP to commit: `git commit -m "perf: load test report {date} — {verdict}"`
+    capabilities:
+      writes_files: true
+      requires_commit: true
+
+  update-baseline:
+    mode: agent
+    agent: analyzer
+    directive: |
+      Decide whether to update the performance baseline.
+
+      Only update baseline if the current run has overall_verdict "pass" (clean run).
+
+      If updating:
+      1. Read data/analysis/results.json
+      2. Archive data/baselines/latest.json → data/baselines/{date}.json (if exists)
+      3. Write new data/baselines/latest.json with current results as the new baseline:
+         { "created_at": "<iso>", "run_id": "<id>", "scenarios": [...metric snapshots...] }
+      4. Append to data/baselines/history.json:
+         [{"date": "<date>", "run_id": "<id>", "overall": "pass", "reason": "auto-update"}]
+
+      If NOT updating (regressions found):
+      - Log the skip to data/baselines/history.json with reason "skipped — regressions detected"
+
+      Decision contract:
+      - verdict: "update" | "skip"
+      - reasoning: why baseline was or was not updated
+    decision_contract:
+      required_fields: [verdict, reasoning]
+    capabilities:
+      writes_files: true
+      mutates_state: true
+      requires_commit: true
+
+  # ─── Smoke Test Workflow Phases ──────────────────────────────────────────────
+
+  quick-scenario:
+    mode: agent
+    agent: scenario-generator
+    directive: |
+      Generate a minimal smoke test k6 script for quick pre-deploy validation.
+
+      Read config/api-spec.yaml and select the most critical endpoints:
+      - Health check endpoint (GET /health or equivalent)
+      - Primary authentication endpoint
+      - One core CRUD operation (typically GET list or POST create)
+
+      Apply the "smoke" profile from config/test-profiles.yaml:
+      - 1 virtual user
+      - 10 iterations
+      - No ramping stages
+
+      Write to scripts/generated/smoke-test.js
+      Write a minimal data/test-plan.json scoped to smoke test only.
+    capabilities:
+      writes_files: true
+
+  run-smoke:
+    mode: command
+    command:
+      program: bash
+      args: ["-c", "mkdir -p data/results/summary && k6 run --summary-export=data/results/summary/smoke.json scripts/generated/smoke-test.js || echo 'k6 exited with non-zero (check summary)' && echo '{\"run_id\":\"smoke\",\"environment\":\"staging\",\"completed_at\":\"'$(date -u +%Y-%m-%dT%H:%M:%SZ)'\",\"profile\":\"smoke\"}' > data/results/run-metadata.json"]
+      cwd_mode: project_root
+      timeout_secs: 90
+
+  check-smoke:
+    mode: agent
+    agent: triage-agent
+    directive: |
+      Read data/results/summary/smoke.json and make a simple pass/fail smoke decision.
+
+      Check:
+      - http_req_failed rate must be < 0.01 (1%) — any higher is a fail
+      - http_req_duration p(95) must be < 500ms — any higher is a fail
+      - http_reqs rate must be > 0 — zero requests means the test didn't run
+
+      Write the result summary to output/reports/smoke-latest.md before returning verdict.
+
+      Decision contract:
+      - verdict: "pass" | "fail"
+      - reasoning: specific threshold that passed or failed
+      - latency_p95: numeric value in ms
+      - error_rate: numeric value as decimal (e.g. 0.003)
+    decision_contract:
+      required_fields: [verdict, reasoning, latency_p95, error_rate]
+    capabilities:
+      writes_files: true

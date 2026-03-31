@@ -1,0 +1,6 @@
+schedules:
+  - id: nightly-load-test
+    cron: "0 2 * * *"
+    workflow_ref: load-test
+    enabled: true
+    description: "Run full load test suite nightly at 2am — catches regressions before morning standup"

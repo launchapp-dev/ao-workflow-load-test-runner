@@ -1,0 +1,55 @@
+profiles:
+  smoke:
+    description: "Quick validation — 1 virtual user, 10 iterations, no ramping"
+    vus: 1
+    iterations: 10
+    duration: null
+
+  load:
+    description: "Standard load test — ramp to 50 VUs over 5 minutes, hold, ramp down"
+    stages:
+      - duration: "1m"
+        target: 10
+      - duration: "3m"
+        target: 50
+      - duration: "1m"
+        target: 0
+    total_duration_estimate: "5m"
+
+  stress:
+    description: "Stress test — ramp to 200 VUs, hold at peak, find breaking point"
+    stages:
+      - duration: "2m"
+        target: 50
+      - duration: "5m"
+        target: 200
+      - duration: "2m"
+        target: 200
+      - duration: "1m"
+        target: 0
+    total_duration_estimate: "10m"
+
+  spike:
+    description: "Spike test — sudden burst to 500 VUs, then immediate ramp-down"
+    stages:
+      - duration: "10s"
+        target: 500
+      - duration: "1m"
+        target: 500
+      - duration: "10s"
+        target: 0
+    total_duration_estimate: "2m"
+
+  soak:
+    description: "Soak test — low VUs held for extended period to detect memory leaks"
+    stages:
+      - duration: "2m"
+        target: 20
+      - duration: "60m"
+        target: 20
+      - duration: "2m"
+        target: 0
+    total_duration_estimate: "64m"
+
+# Default profile to use when not specified in dispatch
+default_profile: load

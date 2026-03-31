@@ -1,0 +1,4 @@
+scripts/generated/*.js
+data/results/raw/
+data/results/summary/
+data/analysis/

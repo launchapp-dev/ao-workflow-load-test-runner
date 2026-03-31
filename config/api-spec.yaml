@@ -1,0 +1,259 @@
+openapi: "3.0.3"
+info:
+  title: "Sample Pet Store API"
+  description: "Sample OpenAPI spec for load testing demonstration. Replace with your actual API spec."
+  version: "1.0.0"
+
+servers:
+  - url: "{base_url}"
+    variables:
+      base_url:
+        default: "https://api.staging.example.com"
+
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      operationId: health-check
+      summary: "Health check"
+      security: []
+      responses:
+        "200":
+          description: "Service is healthy"
+          content:
+            application/json:
+              example:
+                status: "ok"
+                version: "1.2.3"
+
+  /auth/token:
+    post:
+      operationId: auth-token
+      summary: "Get access token"
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                client_id:
+                  type: string
+                client_secret:
+                  type: string
+              required: [client_id, client_secret]
+            example:
+              client_id: "test-client"
+              client_secret: "test-secret"
+      responses:
+        "200":
+          description: "Token issued"
+          content:
+            application/json:
+              example:
+                access_token: "eyJhbGc..."
+                expires_in: 3600
+
+  /auth/refresh:
+    post:
+      operationId: auth-refresh
+      summary: "Refresh access token"
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        "200":
+          description: "Token refreshed"
+
+  /pets:
+    get:
+      operationId: list-pets
+      summary: "List all pets"
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: species
+          in: query
+          schema:
+            type: string
+            enum: [dog, cat, bird, rabbit]
+      responses:
+        "200":
+          description: "List of pets"
+          content:
+            application/json:
+              example:
+                items:
+                  - id: "pet-001"
+                    name: "Buddy"
+                    species: "dog"
+                    age: 3
+                total: 142
+                limit: 20
+                offset: 0
+
+    post:
+      operationId: create-pet
+      summary: "Create a new pet"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                species:
+                  type: string
+                  enum: [dog, cat, bird, rabbit]
+                age:
+                  type: integer
+                owner_id:
+                  type: string
+              required: [name, species]
+            example:
+              name: "Whiskers"
+              species: "cat"
+              age: 2
+              owner_id: "user-123"
+      responses:
+        "201":
+          description: "Pet created"
+
+  /pets/{id}:
+    get:
+      operationId: get-pet
+      summary: "Get pet by ID"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Pet details"
+        "404":
+          description: "Pet not found"
+
+    put:
+      operationId: update-pet
+      summary: "Update pet"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              name: "Buddy Jr"
+              age: 4
+      responses:
+        "200":
+          description: "Pet updated"
+
+    delete:
+      operationId: delete-pet
+      summary: "Delete pet"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: "Pet deleted"
+
+  /pets/search:
+    get:
+      operationId: search-pets
+      summary: "Search pets by name or owner"
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: species
+          in: query
+          schema:
+            type: string
+        - name: min_age
+          in: query
+          schema:
+            type: integer
+        - name: max_age
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: "Search results"
+
+  /owners:
+    get:
+      operationId: list-owners
+      summary: "List owners"
+      responses:
+        "200":
+          description: "List of owners"
+
+    post:
+      operationId: create-owner
+      summary: "Register a new owner"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              name: "Jane Smith"
+              email: "jane@example.com"
+              phone: "+1-555-0100"
+      responses:
+        "201":
+          description: "Owner created"
+
+  /owners/{id}/pets:
+    get:
+      operationId: list-owner-pets
+      summary: "List pets belonging to an owner"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Owner's pets"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

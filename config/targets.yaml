@@ -1,0 +1,33 @@
+environments:
+  staging:
+    base_url: "https://api.staging.example.com"
+    auth:
+      type: bearer
+      token_env: "API_STAGING_TOKEN"
+    headers:
+      X-Environment: staging
+      X-Load-Test: "true"
+    rate_limit_rps: 500
+
+  production:
+    base_url: "https://api.example.com"
+    auth:
+      type: bearer
+      token_env: "API_PROD_TOKEN"
+    headers:
+      X-Environment: production
+      X-Load-Test: "true"
+    rate_limit_rps: 1000
+    # Caution: only run smoke and load profiles in production, never stress/spike
+    allowed_profiles: [smoke, load]
+
+  local:
+    base_url: "http://localhost:8080"
+    auth:
+      type: bearer
+      token_env: "API_LOCAL_TOKEN"
+    headers:
+      X-Environment: local
+    rate_limit_rps: 100
+
+default_environment: staging
